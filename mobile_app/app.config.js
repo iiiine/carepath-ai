@@ -76,6 +76,9 @@ module.exports = {
         },
       ],
 
+      // 問診後追蹤回訪的本機提醒。只用本機排程，不需要 Firebase。
+      'expo-notifications',
+
       // 沒有金鑰時整個不掛 plugin：帶空字串進去會產生一筆空的 meta-data，
       // 反而比沒設定更難查。缺金鑰的行為是地圖空白，其餘功能不受影響。
       ...(googleMapsApiKey
