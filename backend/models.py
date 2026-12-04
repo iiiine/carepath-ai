@@ -541,3 +541,68 @@ class ProfileSchema(BaseModel):
         "",
         description="目前長期用藥"
     )
+
+
+# ============================================================
+# 17. 問診後追蹤回訪
+#
+# 邏輯見 symptom_checkin.py。追蹤結果與安全評估分開呈現：
+# safety 是補充描述的安全篩檢，risk_level 是合併追蹤下限後的最終建議。
+# ============================================================
+
+class PendingCheckin(BaseModel):
+    session_id: int
+
+    title: str
+
+    suggested_department: Optional[str] = None
+
+    original_symptom: Optional[str] = None
+
+    # 上次問診的等級：standard / urgent
+    original_risk_level: str
+
+    created_at: str
+
+    due_at: str
+
+
+class CheckinRequest(BaseModel):
+    trend: Literal[
+        "better",
+        "same",
+        "worse",
+    ]
+
+    # 選填：沒有補充描述時不跑安全評估，只套用追蹤下限
+    note: Optional[str] = Field(
+        None,
+        max_length=MAX_SYMPTOM_CHARS,
+    )
+
+
+class CheckinResponse(BaseModel):
+    session_id: int
+
+    trend: str
+
+    # 合併安全評估與追蹤下限後的最終建議：
+    # standard / urgent / emergency / unknown
+    risk_level: str
+
+    risk_label: str
+
+    should_stop_normal_flow: bool
+
+    message: str
+
+    # 補充描述的安全篩檢結果；沒有補充描述時為 None
+    safety: Optional[SafetyAssessmentResponse] = None
+
+    # 判為緊急時，用戶端另外取得已核對的急救責任院所
+    resources_endpoint: Optional[str] = None
+
+    # saved / failed。保存失敗不影響建議本身。
+    save_status: Literal["saved", "failed"] = "failed"
+
+    checkin_version: str

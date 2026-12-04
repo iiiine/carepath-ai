@@ -46,6 +46,7 @@ from routes.auth import (
 )
 from routes.doctor_schedules import router as doctor_schedules_router
 from routes.emergency_resources import router as emergency_resources_router
+from routes.checkins import router as checkins_router
 
 from routes.diagnose import (
     router as diagnose_router,
@@ -349,6 +350,17 @@ app.include_router(
 
 app.include_router(doctor_schedules_router)
 app.include_router(emergency_resources_router)
+
+
+# ------------------------------------------------------------
+# 問診後追蹤回訪
+#
+# GET  /api/v1/checkins/pending
+# POST /api/v1/checkins/{session_id}
+# POST /api/v1/checkins/{session_id}/dismiss
+# ------------------------------------------------------------
+
+app.include_router(checkins_router)
 
 
 # ============================================================
