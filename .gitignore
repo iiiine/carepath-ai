@@ -37,3 +37,6 @@ Thumbs.db
 
 # ===== 其他 =====
 杯麵icon*.png
+
+# Hypothesis 快取
+.hypothesis/
