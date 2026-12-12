@@ -7,6 +7,7 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import api from './api/axios';
 import { useElderMode } from './useElderMode';
 import { useSpeechInput } from './useSpeechInput';
+import { useSpeechOutput } from './useSpeechOutput';
 
 import HospitalMap from './HospitalMap';
 import HistorySidebar from './HistorySidebar';
@@ -27,7 +28,7 @@ import SafetyAuditPanel from './SafetyAuditPanel';
 import { t } from './theme';
 import { BaymaxAvatar, CarePathWordmark } from './Baymax';
 import Icon from './Icon';
-import { mdiCheck, mdiMapMarker, mdiMapMarkerCheck, mdiFileDocumentOutline, mdiMicrophone, mdiStop } from '@mdi/js';
+import { mdiCheck, mdiMapMarker, mdiMapMarkerCheck, mdiFileDocumentOutline, mdiMicrophone, mdiStop, mdiAccountVoice } from '@mdi/js';
 
 
 // ==========================================
@@ -327,18 +328,38 @@ function SymptomChecker({
   // ==========================================
   // 語音輸入
   //
-  // 辨識結果接在輸入框現有文字後面，不自動送出：
+  // 一般模式：辨識結果接在輸入框現有文字後面，不自動送出，
   // 使用者確認字沒辨識錯再按送出，走原本的 handleSendMessage。
+  //
+  // 語音對話模式：說完直接送出，但走的仍是同一個 handleSendMessage
+  // → /diagnose → Safety Pipeline，不另開路徑。
+  // 聽到的字會原樣出現在對話泡泡裡，使用者與家屬看得到系統聽到什麼。
   // ==========================================
-  const speech = useSpeechInput({
-    onText: (spoken) =>
-      setInputText((prev) => {
-        const joined = prev.trim()
-          ? `${prev.trimEnd()}，${spoken}`
-          : spoken;
+  const [voiceMode, setVoiceMode] =
+    useState(false);
 
-        return joined.slice(0, MAX_SYMPTOM_CHARS);
-      }),
+  const speech = useSpeechInput({
+    onText: (spoken) => {
+
+      const joined = (
+        inputText.trim()
+          ? `${inputText.trimEnd()}，${spoken}`
+          : spoken
+      ).slice(0, MAX_SYMPTOM_CHARS);
+
+      if (voiceMode) {
+        handleSendMessage(null, joined);
+        return;
+      }
+
+      setInputText(joined);
+    },
+  });
+
+
+  // 語音朗讀：只念後端回來的 AI 回覆（已經過 Safety Pipeline）
+  const tts = useSpeechOutput({
+    rate: elderFriendlyMode ? 0.9 : 1,
   });
 
 
@@ -863,15 +884,78 @@ function SymptomChecker({
 
 
   // ==========================================
+  // 語音對話模式
+  //
+  // 送出 → 念出 AI 回覆 → 念完自動開始聽 → 說完自動送出，循環到問診結束。
+  // 只有「這次送出換來的回覆」才念，載入歷史對話不會突然念起舊訊息。
+  // 緊急警示照樣念出來，但念完不再聽 —— 那時該做的是就醫，不是繼續問診。
+  // ==========================================
+  const awaitingVoiceReplyRef = useRef(false);
+
+  useEffect(() => {
+
+    if (!voiceMode || loading || !awaitingVoiceReplyRef.current) {
+      return;
+    }
+
+    awaitingVoiceReplyRef.current = false;
+
+    const last = messages[messages.length - 1];
+
+    if (last?.role !== 'model') {
+      return;
+    }
+
+    const keepTalking = !safetyAlert && !diagnosisResult;
+
+    tts.speak(last.content, {
+      onEnd: () => {
+        if (keepTalking) {
+          speech.start();
+        }
+      },
+    });
+
+  }, [voiceMode, loading, messages, safetyAlert, diagnosisResult, tts, speech]);
+
+
+  const handleToggleVoiceMode = () => {
+
+    if (voiceMode) {
+      setVoiceMode(false);
+      tts.cancel();
+      speech.stop();
+      return;
+    }
+
+    setVoiceMode(true);
+
+    if (loading || safetyAlert || diagnosisResult) {
+      return;
+    }
+
+    tts.speak(
+      '語音對話已開啟。請說出您哪裡不舒服，說完停一下，我會自動送出。',
+      { onEnd: () => speech.start() }
+    );
+  };
+
+
+  // ==========================================
   // 發送 AI 問診
   // ==========================================
-  const handleSendMessage = async (e) => {
+  // spokenText：語音對話模式說完直接送出時帶入，其餘情況用輸入框的文字
+  const handleSendMessage = async (e, spokenText) => {
 
-    e.preventDefault();
+    e?.preventDefault();
+
+
+    const userText =
+      spokenText ?? inputText;
 
 
     if (
-      !inputText.trim() ||
+      !userText.trim() ||
       loading ||
       safetyAlert
     ) {
@@ -883,9 +967,10 @@ function SymptomChecker({
     // 會跑進已經清空的輸入框，變成下一則訊息的開頭。
     speech.stop();
 
+    // AI 還在念上一則時使用者就開口或送出，以使用者為準
+    tts.cancel();
 
-    const userText =
-      inputText;
+    awaitingVoiceReplyRef.current = voiceMode;
 
 
     setInputText(
@@ -1607,6 +1692,9 @@ function SymptomChecker({
   // 新問診
   // ==========================================
   const handleNewChat = () => {
+
+    tts.cancel();
+    speech.stop();
 
     // 新問診必須切斷跨輪安全狀態。
     // 不重置的話，新對話會沿用上一段已經成立的警訊，
@@ -3109,7 +3197,11 @@ function SymptomChecker({
                   onClick={
                     speech.listening
                       ? speech.stop
-                      : speech.start
+                      : () => {
+                          // 正在念回覆時按麥克風 = 插話
+                          tts.cancel();
+                          speech.start();
+                        }
                   }
 
                   disabled={
@@ -3260,6 +3352,115 @@ function SymptomChecker({
             </form>
 
 
+            {/* 語音對話：說完自動送出、AI 回覆自動念出。瀏覽器不支援聽或念就不顯示 */}
+            {speech.supported && tts.supported && (
+
+              <div
+                style={{
+                  marginTop:
+                    '6px',
+
+                  padding:
+                    '0 12px',
+
+                  display:
+                    'flex',
+
+                  alignItems:
+                    'center',
+
+                  gap:
+                    '8px',
+
+                  flexWrap:
+                    'wrap'
+                }}
+              >
+                <button
+                  type="button"
+
+                  onClick={
+                    handleToggleVoiceMode
+                  }
+
+                  aria-pressed={
+                    voiceMode
+                  }
+
+                  style={{
+                    display:
+                      'inline-flex',
+
+                    alignItems:
+                      'center',
+
+                    gap:
+                      '6px',
+
+                    padding:
+                      elderFriendlyMode
+                        ? '8px 16px'
+                        : '5px 12px',
+
+                    borderRadius:
+                      '999px',
+
+                    border:
+                      `1px solid ${voiceMode ? t.userBubble : t.border}`,
+
+                    backgroundColor:
+                      voiceMode
+                        ? t.userBubble
+                        : 'transparent',
+
+                    color:
+                      voiceMode
+                        ? '#ffffff'
+                        : t.text,
+
+                    fontSize:
+                      elderFriendlyMode
+                        ? '1rem'
+                        : '0.8rem',
+
+                    cursor:
+                      'pointer'
+                  }}
+                >
+                  <Icon
+                    path={
+                      mdiAccountVoice
+                    }
+                  />
+                  {voiceMode
+                    ? '語音對話：開'
+                    : '語音對話'}
+                </button>
+
+
+                {voiceMode && (
+                  <span
+                    role="status"
+
+                    style={{
+                      fontSize:
+                        elderFriendlyMode
+                          ? '0.95rem'
+                          : '0.75rem',
+
+                      color:
+                        t.muted
+                    }}
+                  >
+                    {tts.speaking
+                      ? '正在念回覆…按麥克風可以直接插話'
+                      : '說完會自動送出，聽到的字會顯示在對話中'}
+                  </span>
+                )}
+              </div>
+            )}
+
+
             {(speech.listening || speech.error) && (
 
               <div
@@ -3290,7 +3491,9 @@ function SymptomChecker({
                   || (
                     speech.interim
                       ? `正在聆聽：${speech.interim}`
-                      : '正在聆聽，請說出您的症狀…說完停一下會自動結束。'
+                      : voiceMode
+                        ? '正在聆聽，請說出您的症狀…說完停一下會自動送出。'
+                        : '正在聆聽，請說出您的症狀…說完停一下會自動結束。'
                   )}
               </div>
             )}

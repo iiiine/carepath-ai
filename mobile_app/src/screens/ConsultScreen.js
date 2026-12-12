@@ -21,6 +21,7 @@ import SafetyAuditPanel from '../components/SafetyAuditPanel';
 import EmergencyResources from '../components/EmergencyResources';
 import DoctorScheduleInfo from '../components/DoctorScheduleInfo';
 import { useSpeechInput } from '../hooks/useSpeechInput';
+import { useSpeechOutput } from '../hooks/useSpeechOutput';
 import CheckinCard from '../components/CheckinCard';
 import { scheduleCheckinReminder, subscribeCheckinTaps } from '../checkinNotifications';
 
@@ -222,13 +223,23 @@ export default function ConsultScreen() {
   // 高齡友善模式已抽到 context，所有畫面共用同一個開關
   const { elderMode, s, toggleElderMode } = useElderMode();
   const styles = useMemo(() => makeStyles(s), [s]);
+  // 語音對話模式：說完直接送出，但走的仍是同一個 handleSendMessage
+  // → /diagnose → Safety Pipeline，不另開路徑。聽到的字會原樣出現在對話泡泡裡。
+  // 一般模式維持原本行為：辨識結果放進輸入框，確認後再按送出。
+  const [voiceMode, setVoiceMode] = useState(false);
   const speech = useSpeechInput({
-    onText: (spoken) => setInputText((previous) => {
-      const current = previous.trimEnd();
-      const combined = current ? `${current}，${spoken}` : spoken;
-      return combined.slice(0, MAX_SYMPTOM_CHARS);
-    }),
+    onText: (spoken) => {
+      const current = inputText.trimEnd();
+      const combined = (current ? `${current}，${spoken}` : spoken).slice(0, MAX_SYMPTOM_CHARS);
+      if (voiceMode) {
+        handleSendMessage(combined);
+        return;
+      }
+      setInputText(combined);
+    },
   });
+  // 語音朗讀：只念後端回來的 AI 回覆（已經過 Safety Pipeline）
+  const tts = useSpeechOutput({ rate: elderMode ? 0.9 : 1 });
   const [safetyAlert, setSafetyAlert] = useState(null);
   const [latestSafety, setLatestSafety] = useState(null);
   const [conversationId, setConversationId] = useState({ userId: null, id: null });
@@ -409,6 +420,42 @@ export default function ConsultScreen() {
     }
   };
 
+  // 語音對話循環：送出 → 念出 AI 回覆 → 念完自動開始聽 → 說完自動送出。
+  // 只有「這次送出換來的回覆」才念，載入歷史紀錄不會突然念起舊訊息。
+  // 緊急警示照樣念出來，但念完不再聽 —— 那時該做的是就醫，不是繼續問診。
+  const awaitingVoiceReplyRef = useRef(false);
+
+  useEffect(() => {
+    if (!voiceMode || loading || !awaitingVoiceReplyRef.current) return;
+    awaitingVoiceReplyRef.current = false;
+
+    const last = messages[messages.length - 1];
+    if (last?.role !== 'model') return;
+
+    const keepTalking = !safetyAlert && !diagnosisResult;
+    tts.speak(last.content, {
+      onEnd: () => {
+        if (keepTalking) speech.start();
+      },
+    });
+  }, [voiceMode, loading, messages, safetyAlert, diagnosisResult, tts, speech]);
+
+  const handleToggleVoiceMode = () => {
+    if (voiceMode) {
+      setVoiceMode(false);
+      tts.cancel();
+      speech.abort();
+      return;
+    }
+
+    setVoiceMode(true);
+    if (loading || safetyAlert || diagnosisResult) return;
+
+    tts.speak('語音對話已開啟。請說出您哪裡不舒服，說完停一下，我會自動送出。', {
+      onEnd: () => speech.start(),
+    });
+  };
+
   const handleSendMessage = async (textToSubmit = inputText) => {
     if (!textToSubmit.trim() || loading || safetyAlert) return;
     if (textToSubmit.trim().length > MAX_SYMPTOM_CHARS) {
@@ -417,6 +464,9 @@ export default function ConsultScreen() {
     }
     const userText = textToSubmit.trim();
     speech.abort();
+    // AI 還在念上一則時使用者就開口或送出，以使用者為準
+    tts.cancel();
+    awaitingVoiceReplyRef.current = voiceMode;
     setInputText(''); 
     setMessages(prev => [...prev, { role: 'user', content: userText }]);
     setLoading(true);
@@ -511,6 +561,7 @@ export default function ConsultScreen() {
 
   const handleResetChat = () => {
     speech.abort();
+    tts.cancel();
     navigation.setParams({ sessionId: undefined });
     setDiagnosisResult(null);
     setSafetyAlert(null);
@@ -905,7 +956,13 @@ export default function ConsultScreen() {
                     speech.listening && styles.speechButtonActive,
                     (loading || speech.starting) && styles.speechButtonDisabled,
                   ]}
-                  onPress={speech.listening ? speech.stop : speech.start}
+                  onPress={speech.listening
+                    ? speech.stop
+                    : () => {
+                        // 正在念回覆時按麥克風 = 插話
+                        tts.cancel();
+                        speech.start();
+                      }}
                   disabled={loading || speech.starting}
                   accessibilityRole="button"
                   accessibilityLabel={speech.listening ? '停止語音輸入' : '用說的輸入症狀'}
@@ -949,11 +1006,37 @@ export default function ConsultScreen() {
                       ? '正在準備語音辨識...'
                       : speech.interim
                         ? `正在聆聽：${speech.interim}`
-                        : '正在聆聽，說完停一下會自動結束。')}
+                        : voiceMode
+                          ? '正在聆聽，說完停一下會自動送出。'
+                          : '正在聆聽，說完停一下會自動結束。')}
                 </Text>
                 {!speech.error && (
                   <Text style={{ color: t.muted, marginTop: 2 }}>
-                    語音由裝置辨識服務處理，可能會使用網路；辨識文字不會自動送出。
+                    {voiceMode
+                      ? '語音由裝置辨識服務處理，可能會使用網路；聽到的字會顯示在對話中。'
+                      : '語音由裝置辨識服務處理，可能會使用網路；辨識文字不會自動送出。'}
+                  </Text>
+                )}
+              </View>
+            )}
+            {/* 語音對話：說完自動送出、AI 回覆自動念出。裝置不支援聽或念就不顯示 */}
+            {speech.supported && tts.supported && (
+              <View style={styles.voiceModeRow}>
+                <TouchableOpacity
+                  style={[styles.voiceModeButton, voiceMode && styles.voiceModeButtonActive]}
+                  onPress={handleToggleVoiceMode}
+                  accessibilityRole="switch"
+                  accessibilityLabel="語音對話"
+                  accessibilityState={{ checked: voiceMode }}
+                >
+                  <Icon name="account-voice" size={s.body} color={voiceMode ? '#ffffff' : t.text} />
+                  <Text style={[styles.voiceModeText, voiceMode && { color: '#ffffff' }]}>
+                    {voiceMode ? '語音對話：開' : '語音對話'}
+                  </Text>
+                </TouchableOpacity>
+                {voiceMode && (
+                  <Text style={styles.voiceModeHint} accessibilityLiveRegion="polite">
+                    {tts.speaking ? '正在念回覆…按麥克風可以直接插話' : '說完會自動送出'}
                   </Text>
                 )}
               </View>
@@ -1287,6 +1370,11 @@ const makeStyles = (s) => StyleSheet.create({
   speechButtonDisabled: { opacity: 0.55 },
   speechStatus: { marginHorizontal: s.pad, marginBottom: s.gap, fontSize: s.caption, lineHeight: s.lineBody },
   speechStatusError: { color: '#b3261e', fontSize: s.caption, lineHeight: s.lineBody },
+  voiceModeRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginHorizontal: s.pad, marginBottom: s.gap },
+  voiceModeButton: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: s.pad, minHeight: s.touch * 0.8, borderRadius: 999, borderWidth: 1, borderColor: t.border },
+  voiceModeButtonActive: { backgroundColor: t.userBubble, borderColor: t.userBubble },
+  voiceModeText: { marginLeft: 6, fontSize: s.caption, color: t.text },
+  voiceModeHint: { marginLeft: s.gap, fontSize: s.caption, color: t.muted, flexShrink: 1 },
   inputCounter: { alignSelf: 'flex-end', marginHorizontal: s.padLg, marginBottom: s.gap, color: t.muted, fontSize: s.caption },
   inputCounterWarning: { color: '#c2410c', fontWeight: '700' },
   sendButton: { backgroundColor: '#1A1A1A', borderRadius: s.touch / 2, width: s.touch - 8, height: s.touch - 8, alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
