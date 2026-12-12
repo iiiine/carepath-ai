@@ -21,6 +21,8 @@ import SafetyAuditPanel from '../components/SafetyAuditPanel';
 import EmergencyResources from '../components/EmergencyResources';
 import DoctorScheduleInfo from '../components/DoctorScheduleInfo';
 import { useSpeechInput } from '../hooks/useSpeechInput';
+import CheckinCard from '../components/CheckinCard';
+import { scheduleCheckinReminder, subscribeCheckinTaps } from '../checkinNotifications';
 
 const MAX_SYMPTOM_CHARS = 2000;
 
@@ -235,6 +237,13 @@ export default function ConsultScreen() {
   // 🎯 核心修復：如果沒有資料庫 sessionId (例如訪客問診)，就採用臨時本地快取，確保訪客也能看摘要！
   const [tempSummaryData, setTempSummaryData] = useState(null);
 
+  // 問診後追蹤回訪：點了提醒通知就回到這個畫面並重新抓待追蹤清單
+  const [checkinRefreshKey, setCheckinRefreshKey] = useState(0);
+  useEffect(() => subscribeCheckinTaps(() => {
+    navigation.navigate('Consult');
+    setCheckinRefreshKey((key) => key + 1);
+  }), [navigation]);
+
   const sessionId = route.params?.sessionId || diagnosisResult?.session_id;
   // 快捷標籤：只存後端回來的常問症狀原始資料，實際清單由 useMemo 推導。
   //
@@ -447,6 +456,11 @@ export default function ConsultScreen() {
       } else {
         setDiagnosisResult(data);
 
+        // 有 session_id 代表會員且已存檔，才排追蹤提醒（訪客沒有可追蹤的紀錄）
+        if (data.session_id) {
+          scheduleCheckinReminder(data.session_id, data.safety?.risk_level);
+        }
+
         // 🎯 核心優化：新問診結束後，如果後端沒有生成 session_id (例如訪客)，
         // 則直接為 VisitSummaryPanel 組裝本次的暫存摘要資料，達到100%平權體驗！
         if (!data.session_id) {
@@ -620,6 +634,17 @@ export default function ConsultScreen() {
                 用您自己的話說就好，我會幫您判斷看哪一科，再找附近的醫院診所。
               </Text>
             </View>
+          )}
+
+          {/* 問診後追蹤回訪：沒有到期的追蹤時不顯示 */}
+          {messages.length === 1 && !loading && !route.params?.sessionId && (
+            <CheckinCard
+              user={user}
+              location={selectedCity ? null : userLocation}
+              city={selectedCity}
+              refreshKey={checkinRefreshKey}
+              onStartConsultation={handleResetChat}
+            />
           )}
 
           {/* 🎯 安全優先設計：緊急安全阻斷看板 */}

@@ -6,6 +6,7 @@ import './App.css'
 import SymptomChecker from './SymptomChecker'
 import AuthPage from './AuthPage'
 import DashboardPage from './pages/DashboardPage'
+import CheckinCard from './CheckinCard'
 
 import api from './api/axios'
 import { t } from './theme'
@@ -751,6 +752,14 @@ function App() {
           flexDirection: 'column',
         }}
       >
+
+      {/* 問診後追蹤回訪：沒有到期的追蹤時不佔任何空間 */}
+      <div style={{ width: '100%', maxWidth: '1700px', margin: '0 auto' }}>
+        <CheckinCard
+          user={user}
+          onStartConsultation={handleStartConsultation}
+        />
+      </div>
 
       {currentPage === 'dashboard' &&
       !user.is_guest ? (
