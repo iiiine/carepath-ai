@@ -131,7 +131,7 @@ def build_consultation_prompt(
        is_complete = true
 
        department：
-       必須從以下合作院所實際存在的科別中
+       必須從以下資料庫院所實際存在的科別中
        精準選擇一個：
 
        {list(departments)}
