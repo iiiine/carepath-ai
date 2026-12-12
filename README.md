@@ -1,6 +1,8 @@
 # CarePath AI
 
-高齡智慧健康風險導航與就醫決策輔助系統。使用者用口語描述症狀，系統先做安全風險篩檢，再透過 Gemini 搭配衛教知識庫（RAG）多輪問診，建議就醫科別，並提供附近醫院、門診時刻、急症求助資源、就醫摘要與長期健康追蹤。
+高齡智慧健康風險導航與就醫決策輔助系統。使用者用口語描述症狀，系統先做安全風險篩檢，再透過 Gemini 搭配衛教知識庫（RAG）多輪問診，建議就醫科別，並提供附近醫院、門診時刻、急症求助資源、就醫摘要、問診後追蹤回訪與長期健康追蹤。支援語音對話，不方便打字的長輩也能用說的完成問診。
+
+網頁版：https://carepath-ai-2qan.onrender.com
 
 介紹影片：https://youtu.be/kQFzwhurcqo
 
@@ -63,6 +65,10 @@
 - 問診時會檢索衛教知識庫（RAG），讓回答有醫療衛教資料依據。
 - 會員可填寫個人健康檔案（身高、體重、生日、性別、過去病史、過敏史、目前用藥），問診時會一併參考。
 - 支援**語音輸入**：網頁端使用瀏覽器語音辨識，行動端使用裝置語音辨識。辨識結果只填入輸入框、不會自動送出，使用者可以先修正再送出。
+- **語音對話模式**：開啟後 AI 的回覆會自動朗讀，念完自動開始聆聽，使用者說完停一下就自動送出，整個問診可以不用打字。
+  - 採串接式「語音轉文字 → 安全篩檢 → 文字轉語音」，送出走的是與打字相同的問診流程，**語音入口不會繞過安全篩檢**；不使用語音進、語音出的即時語音 API，因為中間無法插入安全篩檢。
+  - 判為緊急時，警示念完就停止聆聽。
+  - 朗讀使用瀏覽器或手機內建的語音合成，不經過後端。
 
 ### 3. 科別建議
 
@@ -85,17 +91,26 @@
 - 每次問診可產生一份就醫摘要（主訴、症狀經過、安全評估結果、建議科別），看診時可以直接給醫師看，減少口述遺漏。
 - 摘要只讀取問診當下保存的安全評估紀錄，不會事後重新推論或改寫。
 
-### 7. 長期健康追蹤（會員限定）
+### 7. 問診後追蹤回訪（會員限定）
+
+- 問診不是問完就結束：建議「儘快就醫」的問診 24 小時後、「一般」的 48 小時後，系統會主動詢問「現在好一點了嗎？」，7 天內都可以回報。判為緊急的問診已直接引導就醫，不列入追蹤。
+- 使用者回報「好轉／差不多／變嚴重」，並可補充文字描述。
+- 補充描述會**重新經過完整的安全篩檢**；回報變嚴重時，最低提升到「儘快就醫」。追蹤情境只能把等級往上調，原本是「儘快就醫」的，回報好轉也不會降級。
+- 有到期的追蹤時，網頁端在頁面頂端顯示追蹤卡片；行動端另外用手機本機排程通知提醒（不需要伺服器推播）。
+- 每次回報連同安全評估結果存成快照，事後只讀不重算。
+
+### 8. 長期健康追蹤（會員限定）
 
 - **Dashboard**：問診次數、疼痛分數趨勢、常看科別、最近問診紀錄。
 - **縱向健康分析**：同一症狀出現兩次以上才建立趨勢，也不會拿不同健康問題的疼痛分數互相比較，避免得出無意義的結論。
 - **問診歷史**：可查看、重新命名、刪除過去的問診。
 
-### 8. 長輩友善介面
+### 9. 長輩友善介面
 
 - **長輩模式**：放大字體、按鈕與觸控範圍。
+- **語音對話**：說話就能問診，AI 會把回覆念出來（見上方「AI 多輪問診」）。
 - 網頁端與行動端（Android APK）功能一致，行動端可以單獨使用。
-- 訪客可直接試用問診功能，不用註冊；需要保存歷史的功能（健康檔案、縱向分析）限會員使用。
+- 訪客可直接試用問診功能，不用註冊；需要保存歷史的功能（健康檔案、縱向分析、追蹤回訪）限會員使用。
 
 ---
 
@@ -105,6 +120,7 @@
 
 ```mermaid
 flowchart TD
+    V[語音輸入<br/>語音轉文字] --> A
     A[使用者描述症狀] --> B[症狀旗標抽取<br/>Gemini 結構化輸出]
     A --> N[AI 安全網<br/>獨立判斷緊急程度]
     B --> C[安全規則引擎<br/>純函式，零 AI]
@@ -118,9 +134,12 @@ flowchart TD
     I --> J[科別白名單比對]
     J --> K[附近醫院 / 門診時刻]
     K --> L[保存問診與安全評估快照]
+    L --> M[追蹤回訪<br/>儘快就醫 24 小時／一般 48 小時後]
+    M -->|回覆再過一次安全篩檢<br/>變嚴重至少儘快就醫| B
+    M --> N
 ```
 
-順序固定，**任何進入問診的路徑都必須先經過安全篩檢**。
+順序固定，**任何進入問診的路徑都必須先經過安全篩檢**，包括語音輸入與追蹤回訪的回覆。語音對話模式下，AI 回覆再以文字轉語音念出。
 
 ### 三端架構
 
@@ -153,11 +172,11 @@ flowchart TD
 
 | 層 | 技術 | 負責 |
 | --- | --- | --- |
-| **呈現層：網頁** | React 19、Vite 8、Recharts、Google Maps JavaScript API、Web Speech API | 問診介面、地圖、Dashboard 圖表、語音輸入、稽核面板 |
-| **呈現層：行動** | Expo SDK 57、React Native 0.86、react-native-maps、expo-location、expo-secure-store、expo-speech-recognition | 與網頁端相同的功能；定位、安全儲存登入憑證、裝置語音辨識 |
+| **呈現層：網頁** | React 19、Vite 8、Recharts、Google Maps JavaScript API、Web Speech API（語音辨識與 speechSynthesis） | 問診介面、地圖、Dashboard 圖表、語音輸入與語音對話、追蹤卡片、稽核面板 |
+| **呈現層：行動** | Expo SDK 57、React Native 0.86、react-native-maps、expo-location、expo-secure-store、expo-speech-recognition、expo-speech、expo-notifications | 與網頁端相同的功能；定位、安全儲存登入憑證、裝置語音辨識與朗讀、追蹤回訪本機通知 |
 | **API 層** | FastAPI、Pydantic v2、Uvicorn | REST API、輸入驗證、三端共用的回應格式 |
 | **身分驗證** | PyJWT、Argon2（pwdlib） | 會員與訪客登入、密碼雜湊、請求頻率限制 |
-| **安全層** | 自建規則引擎（純 Python） | 33 條急症規則、三態症狀旗標、追問決策、版本與稽核紀錄 |
+| **安全層** | 自建規則引擎（純 Python）、Hypothesis | 33 條急症規則、三態症狀旗標、追問決策、版本與稽核紀錄；以性質驗證檢查規則引擎 |
 | **AI 層** | Google Gemini（google-genai SDK）、LangChain | 症狀旗標抽取（結構化輸出）、AI 安全網、多輪問診 |
 | **知識檢索** | LangChain + PGVector、Gemini Embedding | 衛教文件向量化與檢索（RAG） |
 | **資料層** | PostgreSQL（Neon）、pgvector、psycopg2 / psycopg3 | 會員、健康檔案、問診紀錄、安全評估快照、醫院與醫師資料、向量庫 |
@@ -174,7 +193,7 @@ flowchart TD
 | **文本分類** | AI 安全網判斷緊急程度；依問診內容選擇科別 | Gemini，輸出限定在固定選項內，科別再比對白名單 |
 | **語意檢索** | 依使用者描述找出相關衛教文件（RAG） | Gemini Embedding 向量化，pgvector 相似度搜尋 |
 | **對話生成** | 多輪問診、追問、整理可能原因 | Gemini |
-| **語音辨識** | 語音輸入 | 瀏覽器與手機內建的語音辨識服務 |
+| **語音辨識與合成** | 語音輸入、語音對話模式朗讀 AI 回覆 | 瀏覽器與手機內建的語音辨識與語音合成服務；辨識出的文字照常進入安全篩檢 |
 
 安全規則引擎刻意**不處理自然語言**，只讀症狀旗標：理解口語交給 AI，判斷交給固定規則，急症分級才能重現、才能交給醫療人員審閱。
 
@@ -192,6 +211,7 @@ flowchart TD
 | `GET /api/v1/dashboard/summary`、`/pain-trend`、`/recent-sessions`、`/departments` | 健康 Dashboard |
 | `GET /api/v1/longitudinal` | 縱向健康分析 |
 | `GET`/`POST /api/v1/profile` | 個人健康檔案 |
+| `GET /api/v1/checkins/pending`，`POST /{session_id}`、`/{session_id}/dismiss` | 問診後追蹤回訪（待追蹤清單、回報、略過） |
 
 完整規格啟動後端後見 `http://localhost:8000/docs`。
 
@@ -205,6 +225,7 @@ flowchart TD
 | `safety_followup.py` | 決定要追問哪些警訊 | 只追問能改變判斷結果的問題 |
 | `safety_pipeline.py` | 串起上面各模組、處理逾時與失敗 | 技術失敗不回「一般」 |
 | `safety_observability.py` | 評估完整度、稽核欄位 | — |
+| `symptom_checkin.py` | 追蹤回訪的到期時間與追蹤下限 | **只能把等級往上調**；好轉不等於風險解除 |
 
 ---
 
@@ -222,6 +243,8 @@ flowchart TD
 | **版本即稽核軌跡** | 規則、抽取器、管線各有版本號，隨每次問診存入快照 | 事後能還原當時用的是哪一版規則 |
 | **AI 輸出白名單** | 科別等 AI 產生的值必須比對資料庫清單 | AI 可能編造不存在的科別 |
 | **單一規則隔離** | 每條規則個別捕捉例外 | 一條規則寫錯不會讓整個問診失敗 |
+| **語音不繞過篩檢** | 語音先轉成文字，再走與打字相同的安全篩檢 | 即時語音 API 語音進、語音出，中間沒有地方插入安全篩檢 |
+| **性質驗證** | 用 Hypothesis 隨機產生三態症狀組合，驗證「多一個症狀等級不下降」「安全網只升不降」等 8 項性質 | 案例測試只證明幾題是對的；性質驗證防止日後新增規則時悄悄破壞安全性質 |
 
 ---
 
@@ -238,7 +261,7 @@ flowchart TD
 | **擴充後規則 + AI 安全網** | **66.7%（10/15）** | **13.3%（6/45）** | **77.8%（35/45）** | **100%** |
 | 直接問 AI（對照組） | 66.7%（10/15） | 13.3%（6/45） | 77.8%（35/45） | 95.6%（43/45） |
 
-擴充後規則為 2026.10.1。急症偵測率的分母是 15 個急症案例，其餘指標的分母是全部 45 案。各案的標準答案目前是 AI 產生的候選標籤，正由醫學系學生與急診科醫師審閱（見 [`backend/eval/README.md`](backend/eval/README.md)）。
+擴充後規則為 2026.10.1。急症偵測率的分母是 15 個急症案例，其餘指標的分母是全部 45 案。各案的標準答案原為 AI 產生的候選標籤，其中 15 案已由急診科醫師審閱（見下方[醫師審閱](#醫師審閱)）。
 
 ### 安全分級：開發集（自編 200 筆）
 
@@ -255,9 +278,39 @@ flowchart TD
 | 拿掉 RAG | 88.3% | 0% |
 | 關鍵字對照 | 61.7% | 0% |
 
+### 穩健性：換個說法會不會漏掉警示（115 筆）
+
+從開發集挑 23 題，各改寫成錯字、台語口語、家屬轉述、冗長四種說法（原句加改寫共 115 筆），看換句話說之後判斷會不會變輕。腳本為 `eval/build_robustness_cases.py` 與 `eval/eval_robustness.py`。
+
+| 說法 | 急症偵測率 | 判太輕 | 與原句一致 |
+| --- | --- | --- | --- |
+| 原句 | 100%（11/11） | 0% | — |
+| 錯字 | 100%（11/11） | 0% | 95.7% |
+| 台語口語 | 100%（11/11） | 0% | 91.3% |
+| 家屬轉述 | 100%（11/11） | 0% | 95.7% |
+| 冗長 | 100%（11/11） | 0% | 91.3% |
+
+急症 55 筆全數偵測；換說法後變輕、而且變成判太輕的有 0 筆。代價是判太重 13.0%（15/115，都是「儘快就醫」判成「緊急」）；30 筆一般案例沒有一筆被判成需要儘快或緊急就醫。
+
+### 醫師審閱
+
+2026-11-29 由中國醫藥大學附設醫院急診科醫師逐案審閱 45 案評測標準答案（暫定就醫建議）是否合適。審閱對象是**評測用的標準答案**，不是系統輸出。
+
+| 類別 | 案數 | 同意 | 建議調整 | 需補問 |
+| --- | --- | --- | --- | --- |
+| 急症分級 | 20 | 17 | 1 | 2 |
+| 科別建議 | 10 | 8 | 0 | 2 |
+| BMJ 標準案例 | 15 | 9 | 4 | 2 |
+| **合計** | **45** | **34** | **5** | **6** |
+
+- 暫定為「立即就醫」的 14 個急症分級案例全數同意（中風前兆、胸痛、自殺計畫、兒童呼吸窘迫、嬰兒發燒、產後出血等）。
+- 建議調整 5 案：背痛後新出現足下垂應升為立即急診；另 4 案可依條件放寬（例如蜂螫後只有上唇腫屬局部反應）。
+- 需補問 6 案：醫師列出應補問的資訊，例如短暫昏倒要問是否在運動中或躺著發作、有無心臟病史。
+- 醫師意見尚未反映到規則與評測答案，將在下一版修訂並更新版本號。
+
 **解讀**：規則加 AI 安全網的準確度與直接問 AI 相同，差別在**穩定度**（同一句話每次結果都一樣）與**防降級**（直接問 AI 會把已恢復的疑似中風降級，規則層會擋住）。代價是部分「儘快就醫」的案例被判成「緊急」。
 
-> 所有標準答案都是 AI 產生的候選標籤，正由醫學系學生與急診科醫師審閱；案例為虛構或改寫的情境，不是真實病人，評測結果不代表臨床效果。
+> 標準答案原為 AI 產生的候選標籤，急診科醫師已審閱其中 45 案，其餘仍待審閱；案例為虛構或改寫的情境，不是真實病人，評測結果不代表臨床效果。
 
 ---
 
@@ -278,11 +331,12 @@ flowchart TD
 | 路徑 | 說明 |
 | --- | --- |
 | `main.py` | FastAPI 進入點，掛載所有 router |
-| `routes/` | API 路由：`auth`、`diagnose`、`history`、`dashboard`、`hospitals`、`doctor_schedules`、`emergency_resources`、`longitudinal`、`profile`、`visit_summary` |
+| `routes/` | API 路由：`auth`、`diagnose`、`history`、`dashboard`、`hospitals`、`doctor_schedules`、`emergency_resources`、`longitudinal`、`profile`、`visit_summary`、`checkins` |
 | `safety_*.py`、`symptom_flag_extractor.py` | 安全篩檢管線（見[安全層模組](#安全層模組)） |
 | `consultation_prompt.py` | 一般問診的 prompt 組裝 |
 | `longitudinal_intelligence.py` | 縱向健康分析 |
 | `visit_summary.py` | 就醫摘要 |
+| `symptom_checkin.py` | 問診後追蹤回訪 |
 | `emergency_resources.py` | 急救責任醫院查詢 |
 | `services.py` | 資料庫、Gemini、RAG 等共用服務（含重試與降級） |
 | `data/` | 醫院、急救責任醫院等靜態資料 |
@@ -290,7 +344,7 @@ flowchart TD
 | `ingest.py` | 將 `data/knowledge/*.txt` 衛教文件匯入 PGVector |
 | `scrape_health.py`、`import_hospitals.py` | 衛教文件爬蟲、醫院資料匯入（離線工具） |
 | `schedule_sync*.py`、`run_schedule_sync.ps1` | 醫師門診同步 |
-| `eval/` | 安全分級與科別建議的評測腳本與案例 |
+| `eval/` | 安全分級、科別建議與穩健性的評測腳本與案例 |
 | `tests/` | 離線回歸測試（pytest） |
 
 ### frontend/src/
@@ -303,7 +357,8 @@ flowchart TD
 | `EmergencyResources.jsx` | 急症求助資源 |
 | `VisitSummaryPanel.jsx`、`LongitudinalHealthPanel.jsx` | 就醫摘要、縱向分析 |
 | `pages/` | Dashboard、問診歷史 |
-| `useSpeechInput.js`、`useElderMode.js` | 語音輸入、長輩模式 |
+| `CheckinCard.jsx` | 問診後追蹤卡片 |
+| `useSpeechInput.js`、`useSpeechOutput.js`、`useElderMode.js` | 語音輸入、語音朗讀、長輩模式 |
 | `theme.js` | 樣式常數（不使用 CSS 框架） |
 
 ### mobile_app/src/
@@ -311,8 +366,9 @@ flowchart TD
 | 路徑 | 說明 |
 | --- | --- |
 | `screens/` | 登入、問診、Dashboard、歷史、個人檔案等畫面 |
-| `components/` | 醫院地圖、門診時刻、急症資源、稽核面板 |
-| `hooks/useSpeechInput.js` | 裝置語音辨識 |
+| `components/` | 醫院地圖、門診時刻、急症資源、稽核面板、追蹤卡片 |
+| `hooks/useSpeechInput.js`、`hooks/useSpeechOutput.js` | 裝置語音辨識、語音朗讀 |
+| `checkinNotifications.js` | 追蹤回訪的本機排程通知 |
 | `context/` | 長輩模式等全域狀態 |
 
 ---
@@ -363,7 +419,7 @@ npm start
 
 APK 透過 EAS Build 打包（設定見 `mobile_app/eas.json`）；雲端建置不會讀本機 `.env`，需用 `eas env:set` 另外設定。
 
-行動端語音輸入使用裝置的語音辨識服務，需允許麥克風與語音辨識權限。辨識結果只會填入問診輸入框，不會自動送出；裝置的辨識服務可能需要網路。新增或更新原生模組後須重新以 EAS 建置 App，Expo Go 不包含此原生功能。
+行動端語音輸入使用裝置的語音辨識服務，需允許麥克風與語音辨識權限；追蹤回訪提醒需允許通知權限。辨識結果只會填入問診輸入框，不會自動送出；裝置的辨識服務可能需要網路。新增或更新原生模組後須重新以 EAS 建置 App，Expo Go 不包含此原生功能。
 
 ### RAG 知識庫
 
@@ -381,7 +437,7 @@ python ingest.py
 
 ## 測試
 
-後端離線測試（不連資料庫、不呼叫 Gemini）：
+後端離線測試（不連資料庫、不呼叫 Gemini），包含 Hypothesis 性質驗證（`tests/test_safety_properties.py`，固定亂數，每次結果相同）：
 
 ```bash
 cd backend
@@ -395,6 +451,7 @@ python -m pytest
 cd backend
 python safety_engine.py
 python safety_llm_net.py
+python symptom_checkin.py
 ```
 
 評測（會實際呼叫 Gemini）見 [backend/eval/README.md](backend/eval/README.md)。前端瀏覽器回歸測試見 [frontend/tests/README.md](frontend/tests/README.md)，後端測試範圍見 [backend/tests/README.md](backend/tests/README.md)。
@@ -403,19 +460,25 @@ python safety_llm_net.py
 
 ## 部署
 
-後端部署在 Render，設定寫在 [render.yaml](render.yaml)：
+前後端都部署在 Render。網頁前端（https://carepath-ai-2qan.onrender.com）在 Render 後台另外建立，不在 `render.yaml` 裡，`main` 更新後自動重新部署。
+
+後端設定寫在 [render.yaml](render.yaml)：
 
 - 服務根目錄為 `backend/`，只有 `backend/**` 或 `render.yaml` 變動才會自動部署
 - `DATABASE_URL`、`GEMINI_API_KEY`、`GEMINI_MODEL_NAME`、`AUTH_SECRET_KEY`、`CORS_ALLOWED_ORIGINS` 需在 Render 後台手動填入
 - 存活檢查指向 `/api/test`；`/api/health/db` 供外部監控定時呼叫，避免 Neon 閒置休眠
 - 冷啟動後第一次 RAG 檢索需要較長時間暖機，展示前建議先送一次問診
+- 資料表變更沒有 migration 工具，需手動執行 `backend/schema/apply_schema.py schema/<檔名>.sql`（檔案皆可重複執行）；追蹤回訪使用的 `symptom_checkins` 表已套用到正式資料庫
+- 行動端新增原生模組（例如 expo-speech、expo-notifications）後須重新以 EAS 打包 APK
 
 ---
 
 ## 限制
 
 - 本系統是就醫決策輔助工具，**不做疾病診斷**，也未經醫療器材認證。
-- 安全規則與評測標準答案正由醫學系學生與急診科醫師審閱，審閱尚未完成。
+- 急診科醫師已審閱 45 案評測標準答案，其意見尚未反映到規則；其餘案例與規則仍待審閱。
+- 語音對話依賴瀏覽器與手機內建的語音服務，辨識效果因裝置而異；網頁端建議使用 Chrome。
+- 追蹤回訪的手機提醒是本機排程，換手機或重灌後提醒不會跟過去（打開 App 仍看得到追蹤卡片）。
 - 科別建議目前限於資料庫內有醫師資料的 9 個科別；醫院資料涵蓋六都（臺北、新北、桃園、臺中、臺南、高雄）。
 - 醫師門診時刻沒有全國性的開放資料，目前只涵蓋部分醫院。
 - 急救責任醫院清單為部分已核對的院所，距離為直線距離。
