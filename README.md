@@ -1,8 +1,6 @@
 # CarePath AI
 
-高齡智慧健康風險導航與就醫決策輔助系統。使用者用口語描述症狀，系統先做安全風險篩檢，再透過 Gemini 搭配衛教知識庫（RAG）多輪問診，建議就醫科別，並提供附近醫院、門診時刻、急症求助資源、就醫摘要、問診後追蹤回訪與長期健康追蹤。支援語音對話，不方便打字的長輩也能用說的完成問診。
-
-網頁版：https://carepath-ai-2qan.onrender.com
+高齡智慧健康風險導航與就醫決策輔助系統。使用者用口語描述症狀，系統先做安全風險篩檢，再透過 LLM 搭配衛教知識庫（RAG）多輪問診，建議就醫科別，並提供附近醫院、門診時刻、急症求助資源、就醫摘要、問診後追蹤回訪與長期健康追蹤。支援語音對話，不方便打字的長輩也能用說的完成問診。
 
 介紹影片：https://youtu.be/kQFzwhurcqo
 
@@ -462,7 +460,7 @@ python symptom_checkin.py
 
 ## 部署
 
-前後端都部署在 Render。網頁前端（https://carepath-ai-2qan.onrender.com）在 Render 後台另外建立，不在 `render.yaml` 裡，`main` 更新後自動重新部署。
+前後端都部署在 Render。網頁前端在 Render 後台另外建立，不在 `render.yaml` 裡，`main` 更新後自動重新部署。
 
 後端設定寫在 [render.yaml](render.yaml)：
 
